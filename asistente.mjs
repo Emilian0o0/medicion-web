@@ -18,6 +18,8 @@ const defaults = {
   PGADMIN_DATABASE: 'postgres',
   HOST: '127.0.0.1',
   PORT: '3000',
+  GMAIL_USER: '',
+  GMAIL_APP_PASSWORD: '',
 };
 let config = {};
 
@@ -106,7 +108,11 @@ async function inspectApplication() {
       (SELECT count(*) FROM medicion.cajero) AS cajeros,
       (SELECT count(*) FROM medicion.periodo_evaluacion) AS periodos,
       (SELECT count(*) FROM medicion.tarea) AS tareas,
-      to_regclass('medicion.resultado_final') IS NOT NULL AS resultados`);
+      to_regclass('medicion.resultado_final') IS NOT NULL AS resultados,
+      to_regclass('medicion.aviso_tarea') IS NOT NULL AND EXISTS (
+        SELECT 1 FROM information_schema.columns WHERE table_schema='medicion'
+        AND table_name='usuario' AND column_name='correo_notificaciones'
+      ) AS avisos`);
     return rows[0];
   } finally {
     await client.end();
@@ -196,10 +202,15 @@ async function showAccess() {
 async function install() {
   const { original, saved } = await loadConfig();
   await dependencies();
+  let existingUsers = false;
+  let updateMailOnly = false;
   if (!missing(config.PGPASSWORD)) {
     try {
       const state = await inspectApplication();
-      if (state.resultados && Number(state.usuarios) > 0) {
+      existingUsers = Number(state.usuarios) > 0;
+      updateMailOnly = state.resultados && existingUsers && !state.avisos;
+      if (state.resultados && state.avisos && existingUsers) {
+        await saveConfig(original, saved);
         console.log('La base ya esta preparada. Se conservaron su configuracion y sus datos.');
         await showAccess();
         return;
@@ -230,14 +241,15 @@ async function install() {
     await admin.end();
   }
   if (missing(config.PGPASSWORD)) config.PGPASSWORD = randomBytes(24).toString('base64url');
-  if (missing(config.DEMO_PASSWORD)) config.DEMO_PASSWORD = randomBytes(15).toString('base64url');
-  if (config.DEMO_PASSWORD.length < 10 || config.DEMO_PASSWORD.length > 128)
+  if (!existingUsers && missing(config.DEMO_PASSWORD)) config.DEMO_PASSWORD = randomBytes(15).toString('base64url');
+  if (!existingUsers && (config.DEMO_PASSWORD.length < 10 || config.DEMO_PASSWORD.length > 128))
     throw Error('DEMO_PASSWORD debe tener entre 10 y 128 caracteres. Revisa .env.');
   await saveConfig(original, saved);
-  console.log('Conexion comprobada. Preparando la base y los datos de prueba...');
-  await execute(process.execPath, ['setup.mjs'], { ...process.env, ...config, PGADMIN_PASSWORD: adminPassword });
+  console.log(updateMailOnly ? 'Actualizando los avisos de tareas...' : 'Preparando la base y los datos de prueba...');
+  const args = updateMailOnly ? ['setup.mjs', '--actualizar-avisos'] : ['setup.mjs'];
+  await execute(process.execPath, args, { ...process.env, ...config, PGADMIN_PASSWORD: adminPassword });
   const state = await inspectApplication();
-  if (!state.resultados || Number(state.usuarios) === 0)
+  if (!state.resultados || !state.avisos || Number(state.usuarios) === 0)
     throw Error('La base contiene informacion previa incompleta. Se conservo; consulta la guia antes de continuar.');
   await showAccess();
 }
@@ -262,7 +274,7 @@ async function start() {
   const pool = createPool();
   const server = createApp(pool);
   try {
-    await pool.query('SELECT usuario_id FROM medicion.usuario LIMIT 1');
+    await pool.query('SELECT u.correo_notificaciones FROM medicion.usuario u, medicion.aviso_tarea LIMIT 0');
     await new Promise((resolve, reject) => {
       server.once('error', reject);
       server.listen(Number(config.PORT), config.HOST, resolve);
@@ -297,9 +309,9 @@ function errorMessage(error) {
   if (error.code === 'ERR_MODULE_NOT_FOUND') return 'Faltan archivos o dependencias. Descarga el proyecto completo y abre Instalar.cmd.';
   if (error.code === 'ENOENT') return 'Falta un archivo o programa. Descarga el ZIP completo e instala Node.js con npm incluido.';
   if (error.code === '3D000') return 'La base todavia no existe. Abre Instalar.cmd para crearla.';
-  if (['42P01', '3F000'].includes(error.code)) return 'Faltan las tablas del programa. Abre Instalar.cmd para preparar la base.';
+  if (['42P01', '42703', '3F000'].includes(error.code)) return 'Abre Instalar.cmd para actualizar las tablas del programa y conservar los datos existentes.';
   let message = error.message;
-  for (const secret of [config.PGPASSWORD, config.PGADMIN_PASSWORD, config.DEMO_PASSWORD]) {
+  for (const secret of [config.PGPASSWORD, config.PGADMIN_PASSWORD, config.DEMO_PASSWORD, config.GMAIL_APP_PASSWORD]) {
     if (secret) message = message.replaceAll(secret, '[oculto]');
   }
   return message;

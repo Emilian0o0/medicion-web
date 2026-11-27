@@ -2,6 +2,7 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createPool } from './db.mjs';
+import { correoGmail, direccionValida, iniciarAvisos } from './avisos.mjs';
 import { hashPassword, verifyPassword, passwordValid, token, tokenHash, pageFor } from './auth.mjs';
 
 class ApiError extends Error {
@@ -39,9 +40,16 @@ const safeUser = (u) => ({
   usuario_id: u.usuario_id,
   nombre: u.nombre,
   correo: u.correo,
+  correo_notificaciones: u.correo_notificaciones,
   rol: u.rol,
   cajero_id: u.cajero_id,
 });
+function correoNotificaciones(value) {
+  if (value == null || value === '') return null;
+  const address = text(value, 'Correo para avisos', 254);
+  if (!direccionValida(address)) fail(400, 'Escribe una dirección real para recibir avisos.');
+  return address;
+}
 async function body(req) {
   if (!req.headers['content-type']?.startsWith('application/json'))
     fail(415, 'Se requiere un formulario JSON.');
@@ -80,10 +88,10 @@ async function transaction(pool, action) {
   }
 }
 
-export function createApp(pool) {
+export function createApp(pool, mail = correoGmail()) {
   const attempts = new Map();
   const dummyHash = hashPassword(token());
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'same-origin');
@@ -199,8 +207,10 @@ export function createApp(pool) {
             params,
           ),
           pool.query(
-            `SELECT t.*, c.nombre_completo, CASE WHEN t.estado<>'Completada' AND t.fecha_limite < CURRENT_DATE THEN 'Vencida' ELSE t.estado END AS estado_visible
-            FROM medicion.tarea t JOIN medicion.cajero c USING (cajero_id) ${filter} ORDER BY t.fecha_limite,t.tarea_id`,
+            `SELECT t.*, c.nombre_completo, a.estado AS estado_aviso,
+              CASE WHEN t.estado<>'Completada' AND t.fecha_limite < CURRENT_DATE THEN 'Vencida' ELSE t.estado END AS estado_visible
+            FROM medicion.tarea t JOIN medicion.cajero c USING (cajero_id)
+            LEFT JOIN medicion.aviso_tarea a USING (tarea_id) ${filter} ORDER BY t.fecha_limite,t.tarea_id`,
             params,
           ),
           pool.query(
@@ -300,6 +310,11 @@ export function createApp(pool) {
         const b = await body(req);
         const name = text(b.nombre, 'Nombre', 120);
         await transaction(pool, async (c) => {
+          if (session.cajero_id && Object.hasOwn(b, 'correo_notificaciones'))
+            await c.query('UPDATE medicion.usuario SET correo_notificaciones=$1 WHERE usuario_id=$2', [
+              correoNotificaciones(b.correo_notificaciones),
+              session.usuario_id,
+            ]);
           await c.query('UPDATE medicion.usuario SET nombre=$1 WHERE usuario_id=$2', [
             name,
             session.usuario_id,
@@ -369,8 +384,8 @@ export function createApp(pool) {
             }
           }
           await c.query(
-            'INSERT INTO medicion.usuario(nombre,correo,password_hash,rol,cajero_id) VALUES ($1,$2,$3,$4,$5)',
-            [name, email, hash, b.rol, cashierId],
+            'INSERT INTO medicion.usuario(nombre,correo,password_hash,rol,cajero_id,correo_notificaciones) VALUES ($1,$2,$3,$4,$5,$6)',
+            [name, email, hash, b.rol, cashierId, cashierId ? correoNotificaciones(b.correo_notificaciones) : null],
           );
         });
         return json(res, 201, { ok: true });
@@ -382,24 +397,28 @@ export function createApp(pool) {
         if (typeof b.descripcion !== 'string' || b.descripcion.length > 3000)
           fail(400, 'Descripción inválida.');
         const cashier = integer(b.cajero_id, 'Cajero');
-        const assigned = await pool.query(
-          'SELECT 1 FROM medicion.cajero WHERE cajero_id=$1 AND supervisor_id=$2',
-          [cashier, session.usuario_id],
-        );
-        if (!assigned.rowCount) fail(403, 'El cajero no pertenece a tu equipo.');
-        const data = await pool.query(
-          `INSERT INTO medicion.tarea(titulo,descripcion,cajero_id,supervisor_id,prioridad,fecha_limite)
-          VALUES ($1,$2,$3,$4,$5,$6) RETURNING tarea_id`,
-          [
-            text(b.titulo, 'Título'),
-            b.descripcion,
-            cashier,
-            session.usuario_id,
-            b.prioridad,
-            date(b.fecha_limite, 'Fecha límite'),
-          ],
-        );
-        return json(res, 201, { tarea_id: data.rows[0].tarea_id });
+        const title = text(b.titulo, 'Título');
+        const deadline = date(b.fecha_limite, 'Fecha límite');
+        const taskId = await transaction(pool, async (client) => {
+          const assigned = await client.query(
+            `SELECT u.correo_notificaciones FROM medicion.cajero c
+             LEFT JOIN medicion.usuario u ON u.cajero_id=c.cajero_id AND u.activo
+             WHERE c.cajero_id=$1 AND c.supervisor_id=$2 FOR SHARE OF c`,
+            [cashier, session.usuario_id],
+          );
+          if (!assigned.rowCount) fail(403, 'El cajero no pertenece a tu equipo.');
+          const task = await client.query(
+            `INSERT INTO medicion.tarea(titulo,descripcion,cajero_id,supervisor_id,prioridad,fecha_limite)
+             VALUES ($1,$2,$3,$4,$5,$6) RETURNING tarea_id`,
+            [title, b.descripcion, cashier, session.usuario_id, b.prioridad, deadline],
+          );
+          const id = task.rows[0].tarea_id;
+          const recipient = assigned.rows[0].correo_notificaciones;
+          if (mail && direccionValida(recipient))
+            await client.query('INSERT INTO medicion.aviso_tarea(tarea_id,destino) VALUES ($1,$2)', [id, recipient]);
+          return id;
+        });
+        return json(res, 201, { tarea_id: taskId });
       }
       const taskMatch = path.match(/^\/api\/tasks\/(\d+)$/);
       if (taskMatch && req.method === 'PATCH') {
@@ -586,11 +605,13 @@ export function createApp(pool) {
       else res.end();
     }
   });
+  if (mail) server.once('listening', () => server.once('close', iniciarAvisos(pool, mail)));
+  return server;
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const pool = createPool();
-  await pool.query('SELECT 1');
+  await pool.query('SELECT u.correo_notificaciones FROM medicion.usuario u, medicion.aviso_tarea LIMIT 0');
   const server = createApp(pool);
   server.listen(Number(process.env.PORT || 3000), process.env.HOST || '127.0.0.1', () =>
     console.log(

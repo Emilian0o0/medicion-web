@@ -139,6 +139,7 @@ function tasksTable(tasks, full = true) {
           <th>Prioridad</th>
           <th>Fecha límite</th>
           <th>Estado</th>
+          ${full && supervisor() ? '<th>Aviso por correo</th>' : ''}
           ${full ? '<th>Actualizar</th>' : ''}
         </tr>
       </thead>
@@ -154,6 +155,7 @@ function tasksTable(tasks, full = true) {
                 <td>${esc(t.prioridad)}</td>
                 <td>${shortDate(t.fecha_limite)}</td>
                 <td>${badge(t.estado_visible)}</td>
+                ${full && supervisor() ? html`<td>${esc(t.estado_aviso || 'Sin aviso')}</td>` : ''}
                 ${
                   full
                     ? html`<td>
@@ -566,8 +568,13 @@ function profile() {
               name="nombre"
               value="${esc(user.nombre)}"
               maxlength="120"
-              required /></label
-          ><button class="primary">Guardar nombre</button>
+              required /></label>
+          ${supervisor() ? '' : html`<label>Correo para avisos de tareas
+            <input type="email" name="correo_notificaciones" maxlength="254"
+              value="${esc(user.correo_notificaciones)}" aria-describedby="aviso-ayuda" />
+          </label>
+          <p class="help" id="aviso-ayuda">Usa el buzón donde quieres recibir tus tareas. Deja el campo vacío para desactivar los avisos.</p>`}
+          <button class="primary">Guardar perfil</button>
           <p class="form-message" role="status"></p>
         </form>
       </section>
@@ -1127,6 +1134,9 @@ function accounts() {
             </select></label
           >
           <div id="cashier-account-fields">
+            <label>Correo para avisos de tareas (opcional)
+              <input name="correo_notificaciones" type="email" maxlength="254" />
+            </label>
             <label
               >Vincular cajero<select id="existing-cashier" name="cajero_id">
                 <option value="">Crear un cajero nuevo</option>
@@ -1316,6 +1326,7 @@ function bindForms() {
       const isCashier = $('#account-role').value === 'cajero',
         isNew = isCashier && !$('#existing-cashier').value;
       $('#cashier-account-fields').hidden = !isCashier;
+      $('#account-form [name=correo_notificaciones]').disabled = !isCashier;
       $('#new-cashier-fields').hidden = !isNew;
       const form = $('#account-form');
       for (const k of ['numero_empleado', 'fecha_ingreso', 'centro_id']) {

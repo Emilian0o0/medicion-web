@@ -2,6 +2,22 @@ import pg from 'pg';
 import { randomBytes } from 'node:crypto';
 import { hashPassword } from './auth.mjs';
 
+const avisosSql = String.raw`
+ALTER TABLE medicion.usuario ADD COLUMN IF NOT EXISTS correo_notificaciones text;
+CREATE TABLE IF NOT EXISTS medicion.aviso_tarea (
+  tarea_id bigint PRIMARY KEY REFERENCES medicion.tarea(tarea_id) ON DELETE CASCADE,
+  mensaje_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  destino text NOT NULL,
+  estado text NOT NULL DEFAULT 'Pendiente' CHECK (estado IN ('Pendiente','Enviado','Fallido','Cancelado')),
+  intentos integer NOT NULL DEFAULT 0,
+  proximo_intento timestamptz NOT NULL DEFAULT now(),
+  enviado_en timestamptz,
+  ultimo_error text
+);
+CREATE INDEX IF NOT EXISTS ix_aviso_pendiente ON medicion.aviso_tarea(proximo_intento, tarea_id)
+  WHERE estado='Pendiente';
+`;
+
 const schemaSql = String.raw`
 CREATE SCHEMA IF NOT EXISTS medicion;
 SET search_path TO medicion, public;
@@ -603,6 +619,20 @@ async function loadDemo(client) {
 }
 
 async function main() {
+  if (process.argv.includes('--actualizar-avisos')) {
+    const client = new pg.Client({ ...connection, database });
+    try {
+      await client.connect();
+      await client.query('BEGIN');
+      await client.query(avisosSql);
+      await client.query(`GRANT SELECT, INSERT, UPDATE ON medicion.aviso_tarea TO ${identifier(appUser)}`);
+      await client.query('COMMIT');
+      console.log('Avisos de tareas preparados. Se conservaron las cuentas y los datos existentes.');
+    } finally {
+      await client.end().catch(() => {});
+    }
+    return;
+  }
   const maintenance = new pg.Client({ ...connection, database: maintenanceDatabase });
   try {
     await maintenance.connect();
@@ -620,6 +650,7 @@ async function main() {
     await client.query('BEGIN');
     await client.query("SET LOCAL statement_timeout = '120s'");
     await client.query(schemaSql);
+    await client.query(avisosSql);
     const existing = await client.query('SELECT 1 FROM pg_roles WHERE rolname=$1', [appUser]);
     if (existing.rowCount) {
       await client.query(`ALTER ROLE ${identifier(appUser)} LOGIN PASSWORD '${password}'`);
@@ -635,7 +666,7 @@ async function main() {
     await client.query(
       `GRANT INSERT, UPDATE ON medicion.cajero, medicion.cajero_periodo,
        medicion.periodo_evaluacion, medicion.operacion_sicatel_diaria,
-       medicion.medicion_criterio_cajero, medicion.usuario, medicion.tarea
+       medicion.medicion_criterio_cajero, medicion.usuario, medicion.tarea, medicion.aviso_tarea
        TO ${identifier(appUser)}`,
     );
     await client.query(`GRANT INSERT, DELETE ON medicion.sesion TO ${identifier(appUser)}`);
