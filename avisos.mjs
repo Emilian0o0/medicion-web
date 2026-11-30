@@ -1,5 +1,3 @@
-import nodemailer from 'nodemailer';
-
 export function direccionValida(address) {
   if (typeof address !== 'string' || address.length > 254) return false;
   const match = /^([a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*)@((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63})$/i.exec(address);
@@ -8,26 +6,34 @@ export function direccionValida(address) {
 }
 
 // configura el correo
-export function correoGmail(env = process.env) {
-  const from = env.GMAIL_USER?.trim();
-  const password = env.GMAIL_APP_PASSWORD?.replace(/\s/g, '');
-  if (!from && !password) return null;
-  if (!direccionValida(from) || !password) {
-    console.warn('Avisos desactivados. Revisa GMAIL_USER y GMAIL_APP_PASSWORD en .env.');
+export function correoResend(env = process.env) {
+  const from = env.RESEND_FROM?.trim();
+  const apiKey = env.RESEND_API_KEY?.trim();
+  if (!from && !apiKey) return null;
+  if (!direccionValida(from) || !apiKey) {
+    console.warn('Avisos desactivados. Revisa RESEND_FROM y RESEND_API_KEY.');
     return null;
   }
-  const transport = nodemailer.createTransport({
-    host: 'smtp.gmail.com',
-    port: 465,
-    secure: true,
-    auth: { user: from, pass: password },
-    connectionTimeout: 10000,
-    greetingTimeout: 10000,
-    socketTimeout: 20000,
-    disableFileAccess: true,
-    disableUrlAccess: true,
-  });
-  return { from, transport };
+
+  return async function enviarAviso(messageId, message) {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+        'Idempotency-Key': messageId,
+      },
+      body: JSON.stringify({ from: `Portal Medición <${from}>`, ...message }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) {
+      const error = new Error('Resend rechazó el aviso');
+      error.code = `HTTP_${response.status}`;
+      throw error;
+    }
+    const result = await response.json();
+    if (!result?.id) throw new Error('Respuesta de Resend sin identificador');
+  };
 }
 
 // envía avisos pendientes
@@ -53,10 +59,8 @@ export async function procesarAviso(pool, mail) {
       } else {
         let failure;
         try {
-          await mail.transport.sendMail({
-            from: { name: 'Portal Medición', address: mail.from },
-            to: { name: '', address: aviso.destino },
-            messageId: `<${aviso.mensaje_id}@${mail.from.split('@')[1]}>`,
+          await mail(aviso.mensaje_id, {
+            to: [aviso.destino],
             subject: `Nueva tarea: ${aviso.titulo.replace(/[\r\n]+/g, ' ')}`,
             text: [
               `${aviso.supervisor} te asignó la siguiente tarea en el portal Medición.`,
@@ -69,7 +73,7 @@ export async function procesarAviso(pool, mail) {
             ].join('\n'),
           });
         } catch (error) {
-          failure = String(error.responseCode || error.code || 'SMTP').slice(0, 32);
+          failure = String(error.code || 'RESEND').slice(0, 32);
         }
         const attempts = aviso.intentos + 1;
         const state = !failure ? 'Enviado' : attempts >= 3 ? 'Fallido' : 'Pendiente';

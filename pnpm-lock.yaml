@@ -8,18 +8,11 @@ importers:
 
   .:
     dependencies:
-      nodemailer:
-        specifier: 10.6.1
-        version: 10.6.1
       pg:
         specifier: ^8.16.3
         version: 8.23.1
 
 packages:
-
-  nodemailer@10.6.1:
-    resolution: {integrity: sha512-d7kfFfS/tR4Aca+SBvRaQ+MXKNv7d2JiRe5TxaRcFT/kYMh4GGPnW9aKksTIEvyEbA7d/7HYWE4YPDEHxzJj/g==}
-    engines: {node: '>=20.0.0'}
 
   pg-cloudflare@1.4.1:
     resolution: {integrity: sha512-6PQbsFWZcp9EmJEwy5cGQ2La+AMWpP46lgbb8X+U/XsHIUweYDNCpeuKck5RxL2MdVFi7krbbEi5nX4Zh7JhrQ==}
@@ -80,8 +73,6 @@ packages:
     engines: {node: '>=0.4'}
 
 snapshots:
-
-  nodemailer@10.6.1: {}
 
   pg-cloudflare@1.4.1:
     optional: true

@@ -18,8 +18,8 @@ const defaults = {
   PGADMIN_DATABASE: 'postgres',
   HOST: '127.0.0.1',
   PORT: '3000',
-  GMAIL_USER: '',
-  GMAIL_APP_PASSWORD: '',
+  RESEND_FROM: '',
+  RESEND_API_KEY: '',
 };
 let config = {};
 
@@ -313,7 +313,7 @@ function errorMessage(error) {
   if (error.code === '3D000') return 'La base todavia no existe. Abre Instalar.cmd para crearla.';
   if (['42P01', '42703', '3F000'].includes(error.code)) return 'Abre Instalar.cmd para actualizar las tablas del programa y conservar los datos existentes.';
   let message = error.message;
-  for (const secret of [config.PGPASSWORD, config.PGADMIN_PASSWORD, config.DEMO_PASSWORD, config.GMAIL_APP_PASSWORD]) {
+  for (const secret of [config.PGPASSWORD, config.PGADMIN_PASSWORD, config.DEMO_PASSWORD, config.RESEND_API_KEY]) {
     if (secret) message = message.replaceAll(secret, '[oculto]');
   }
   return message;
