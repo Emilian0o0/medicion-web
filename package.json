@@ -10,6 +10,7 @@
   },
   "scripts": {
     "start": "node --env-file=.env server.mjs",
+    "start:cloud": "node server.mjs",
     "setup": "node --env-file=.env setup.mjs"
   },
   "dependencies": {
