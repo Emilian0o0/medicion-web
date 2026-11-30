@@ -567,7 +567,7 @@ function profile() {
         <hr class="divider" />
         <form id="profile-form">
           <label
-            >Nombre completo<input
+            >Nombre y apellido<input
               name="nombre"
               value="${esc(user.nombre)}"
               maxlength="120"
