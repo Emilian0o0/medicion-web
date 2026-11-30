@@ -286,7 +286,7 @@ function teamTable(rows = data.cashiers, wrapClass = '') {
             return html`<tr>
               <td>
                 ${esc(c.nombre_completo)}<small
-                  >${c.correo ? esc(c.correo) : '<span class="pending-text">Pendiente</span>'}</small
+                  >${c.nombre_usuario ? esc(c.nombre_usuario) : '<span class="pending-text">Pendiente</span>'}</small
                 >
               </td>
               <td>${esc(c.numero_empleado)}</td>
@@ -534,8 +534,8 @@ function profile() {
         </div>
         <dl class="details">
           <div>
-            <dt>Correo electrónico</dt>
-            <dd>${esc(user.correo)}</dd>
+            <dt>Nombre de usuario</dt>
+            <dd>${esc(user.nombre_usuario)}</dd>
           </div>
           <div>
             <dt>Rol</dt>
@@ -711,7 +711,7 @@ function directoryRows() {
   const rows = teamScope === 'mine' ? data.cashiers : data.regionalCashiers;
   const query = teamQuery.toLocaleLowerCase();
   return rows.filter((c) =>
-    `${c.nombre_completo} ${c.numero_empleado} ${c.centro_nombre || ''} ${c.supervisor_nombre || ''} ${c.correo || ''}`
+    `${c.nombre_completo} ${c.numero_empleado} ${c.centro_nombre || ''} ${c.supervisor_nombre || ''} ${c.nombre_usuario || ''}`
       .toLocaleLowerCase()
       .includes(query),
   );
@@ -1177,10 +1177,12 @@ function accounts() {
           </div>
           <label>Nombre completo<input name="nombre" maxlength="120" required /></label
           ><label
-            >Correo electrónico<input
-              name="correo"
-              type="email"
-              maxlength="254"
+            >Nombre de usuario<input
+              name="nombre_usuario"
+              type="text"
+              maxlength="100"
+              pattern="[a-z0-9]+(\\.[a-z0-9]+)+"
+              placeholder="nombre.apellido"
               required
               autocomplete="off" /></label
           ><label

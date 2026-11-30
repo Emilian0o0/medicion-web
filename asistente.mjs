@@ -118,7 +118,9 @@ async function inspectApplication() {
       to_regclass('medicion.aviso_tarea') IS NOT NULL AND EXISTS (
         SELECT 1 FROM information_schema.columns WHERE table_schema='medicion'
         AND table_name='usuario' AND column_name='correo_notificaciones'
-      ) AS avisos`);
+      ) AS avisos,
+      EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='medicion'
+        AND table_name='usuario' AND column_name='nombre_usuario') AS usuarios_listos`);
     return rows[0];
   } finally {
     await client.end();
@@ -185,14 +187,14 @@ async function showAccess() {
   const client = await databaseClient(config.PGUSER, config.PGPASSWORD, config.PGDATABASE);
   try {
     const { rows } = await client.query(
-      "SELECT correo, password_hash FROM medicion.usuario WHERE activo AND correo IN ('supervisor1@medicion.local','cajero001@medicion.local') ORDER BY correo",
+      "SELECT nombre_usuario, password_hash FROM medicion.usuario WHERE activo AND correo IN ('supervisor1@medicion.local','cajero001@medicion.local') ORDER BY correo",
     );
     const { verifyPassword } = await import('./auth.mjs');
     let shown = false;
     if (!missing(config.DEMO_PASSWORD)) {
       for (const row of rows) {
         if (await verifyPassword(config.DEMO_PASSWORD, row.password_hash)) {
-          console.log(`Cuenta: ${row.correo}`);
+          console.log(`Cuenta: ${row.nombre_usuario}`);
           shown = true;
         }
       }
@@ -215,8 +217,8 @@ async function install() {
     try {
       const state = await inspectApplication();
       existingUsers = Number(state.usuarios) > 0;
-      updateMailOnly = state.resultados && existingUsers && !state.avisos;
-      if (state.resultados && state.avisos && existingUsers) {
+      updateMailOnly = state.resultados && existingUsers && (!state.avisos || !state.usuarios_listos);
+      if (state.resultados && state.avisos && state.usuarios_listos && existingUsers) {
         await saveConfig(original, saved);
         console.log('La base ya esta preparada. Se conservaron su configuracion y sus datos.');
         await showAccess();
@@ -256,7 +258,7 @@ async function install() {
   const args = updateMailOnly ? ['setup.mjs', '--actualizar-avisos'] : ['setup.mjs'];
   await execute(process.execPath, args, { ...process.env, ...config, PGADMIN_PASSWORD: adminPassword });
   const state = await inspectApplication();
-  if (!state.resultados || !state.avisos || Number(state.usuarios) === 0)
+  if (!state.resultados || !state.avisos || !state.usuarios_listos || Number(state.usuarios) === 0)
     throw Error('La base contiene informacion previa incompleta. Se conservo; consulta la guia antes de continuar.');
   await showAccess();
 }
@@ -282,7 +284,7 @@ async function start() {
   const pool = createPool();
   const server = createApp(pool);
   try {
-    await pool.query('SELECT u.correo_notificaciones FROM medicion.usuario u, medicion.aviso_tarea LIMIT 0');
+    await pool.query('SELECT u.correo_notificaciones, u.nombre_usuario FROM medicion.usuario u, medicion.aviso_tarea LIMIT 0');
     await new Promise((resolve, reject) => {
       server.once('error', reject);
       server.listen(Number(config.PORT), config.HOST, resolve);

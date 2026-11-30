@@ -1,6 +1,7 @@
 import pg from 'pg';
 import { randomBytes } from 'node:crypto';
 import { cargarDatos } from './carga-actual.mjs';
+import { actualizarUsuarios } from './usuarios.mjs';
 
 const avisosSql = String.raw`
 ALTER TABLE medicion.usuario ADD COLUMN IF NOT EXISTS correo_notificaciones text;
@@ -323,6 +324,7 @@ async function main() {
       await client.connect();
       await client.query('BEGIN');
       await client.query(avisosSql);
+      await actualizarUsuarios(client);
       await client.query(`GRANT SELECT, INSERT, UPDATE ON medicion.aviso_tarea TO ${identifier(appUser)}`);
       await client.query('COMMIT');
       console.log('Avisos de tareas preparados. Se conservaron las cuentas y los datos existentes.');
@@ -349,6 +351,7 @@ async function main() {
     await client.query("SET LOCAL statement_timeout = '120s'");
     await client.query(schemaSql);
     await client.query(avisosSql);
+    await actualizarUsuarios(client);
     const existing = await client.query('SELECT 1 FROM pg_roles WHERE rolname=$1', [appUser]);
     if (existing.rowCount) {
       await client.query(`ALTER ROLE ${identifier(appUser)} LOGIN PASSWORD '${password}'`);
@@ -376,7 +379,8 @@ async function main() {
     console.log(`Base ${database}, esquema, rol y permisos listos.`);
     if (loaded) {
       console.log(JSON.stringify(loaded.summary, null, 2));
-      console.log('Supervisor de prueba: supervisor1@medicion.local');
+      const account = await client.query("SELECT nombre_usuario FROM medicion.usuario WHERE correo='supervisor1@medicion.local'");
+      if (account.rowCount) console.log(`Supervisor de prueba: ${account.rows[0].nombre_usuario}`);
       if (loaded.generated) console.log(`Clave de prueba generada: ${loaded.password}`);
     } else {
       console.log('No se agregaron datos de prueba porque la base ya contiene registros.');

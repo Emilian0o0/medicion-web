@@ -40,6 +40,7 @@ const safeUser = (u) => ({
   usuario_id: u.usuario_id,
   nombre: u.nombre,
   correo: u.correo,
+  nombre_usuario: u.nombre_usuario,
   correo_notificaciones: u.correo_notificaciones,
   rol: u.rol,
   cajero_id: u.cajero_id,
@@ -139,7 +140,7 @@ export function createApp(pool, mail = correoMailerSend() || correoGmail() || co
       // inicia la sesión
       if (path === '/api/login' && req.method === 'POST') {
         const b = await body(req);
-        const email = text(b.correo, 'Correo', 254).toLowerCase();
+        const email = text(b.nombre_usuario || b.correo, 'Usuario', 254).toLowerCase();
         if (typeof b.contrasena !== 'string' || b.contrasena.length > 128)
           fail(400, 'Contraseña inválida.');
         const key = req.socket.remoteAddress;
@@ -147,7 +148,7 @@ export function createApp(pool, mail = correoMailerSend() || correoGmail() || co
         const recent = (attempts.get(key) || []).filter((t) => t > time - 15 * 60 * 1000);
         if (recent.length >= 20) fail(429, 'Demasiados intentos. Espera 15 minutos.');
         const { rows } = await pool.query(
-          'SELECT * FROM medicion.usuario WHERE correo=$1 AND activo',
+          'SELECT * FROM medicion.usuario WHERE (nombre_usuario=$1 OR correo=$1) AND activo',
           [email],
         );
         const u = rows[0];
@@ -203,7 +204,7 @@ export function createApp(pool, mail = correoMailerSend() || correoGmail() || co
           regionalCashiers,
         ] = await Promise.all([
           pool.query(
-            `SELECT c.*, ce.nombre AS centro_nombre, s.nombre AS supervisor_nombre, u.correo, u.usuario_id
+            `SELECT c.*, ce.nombre AS centro_nombre, s.nombre AS supervisor_nombre, u.correo, u.nombre_usuario, u.usuario_id
             FROM medicion.cajero c LEFT JOIN medicion.centro ce ON ce.centro_id=c.centro_id
             LEFT JOIN medicion.usuario s ON s.usuario_id=c.supervisor_id
             LEFT JOIN medicion.usuario u ON u.cajero_id=c.cajero_id ${filter} ORDER BY c.numero_empleado`,
@@ -283,7 +284,7 @@ export function createApp(pool, mail = correoMailerSend() || correoGmail() || co
             ORDER BY p.fecha_inicio DESC, r.periodo_id DESC`),
           isSupervisor
             ? pool.query(`SELECT c.*, ce.nombre AS centro_nombre, s.nombre AS supervisor_nombre,
-              u.correo, u.usuario_id, COALESCE(tc.tareas_total,0) AS tareas_total,
+              u.correo, u.nombre_usuario, u.usuario_id, COALESCE(tc.tareas_total,0) AS tareas_total,
               COALESCE(tc.tareas_completadas,0) AS tareas_completadas
             FROM medicion.cajero c
             LEFT JOIN medicion.centro ce ON ce.centro_id=c.centro_id
@@ -353,9 +354,11 @@ export function createApp(pool, mail = correoMailerSend() || correoGmail() || co
       if (path === '/api/users' && req.method === 'POST') {
         authorize('supervisor');
         const b = await body(req);
-        const name = text(b.nombre, 'Nombre', 120),
-          email = text(b.correo, 'Correo', 254).toLowerCase();
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail(400, 'Correo no válido.');
+        const name = text(b.nombre, 'Nombre', 120);
+        const username = text(b.nombre_usuario, 'Nombre de usuario', 100).toLowerCase();
+        if (!/^[a-z0-9]+(?:\.[a-z0-9]+)+$/.test(username))
+          fail(400, 'Usa letras minúsculas, números y puntos para el nombre de usuario.');
+        const email = username + '@medicion.local';
         if (!passwordValid(b.contrasena))
           fail(400, 'La contraseña debe tener entre 10 y 128 caracteres.');
         if (!['cajero', 'supervisor'].includes(b.rol)) fail(400, 'Rol no válido.');
@@ -388,8 +391,8 @@ export function createApp(pool, mail = correoMailerSend() || correoGmail() || co
             }
           }
           await c.query(
-            'INSERT INTO medicion.usuario(nombre,correo,password_hash,rol,cajero_id,correo_notificaciones) VALUES ($1,$2,$3,$4,$5,$6)',
-            [name, email, hash, b.rol, cashierId, cashierId ? correoNotificaciones(b.correo_notificaciones) : null],
+            'INSERT INTO medicion.usuario(nombre,correo,password_hash,rol,cajero_id,correo_notificaciones,nombre_usuario) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+            [name, email, hash, b.rol, cashierId, cashierId ? correoNotificaciones(b.correo_notificaciones) : null, username],
           );
         });
         return json(res, 201, { ok: true });
@@ -603,7 +606,7 @@ export function createApp(pool, mail = correoMailerSend() || correoGmail() || co
       const message = e.status
         ? e.message
         : e.code === '23505'
-          ? 'Ese correo, empleado o período ya existe.'
+          ? 'Ese usuario, empleado o período ya existe.'
           : e.code === '23503'
             ? 'El registro relacionado no existe.'
             : 'No fue posible guardar o consultar los datos. Revisa la conexión con PostgreSQL.';
@@ -620,7 +623,7 @@ export function createApp(pool, mail = correoMailerSend() || correoGmail() || co
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const pool = createPool();
-  await pool.query('SELECT u.correo_notificaciones FROM medicion.usuario u, medicion.aviso_tarea LIMIT 0');
+  await pool.query('SELECT u.correo_notificaciones, u.nombre_usuario FROM medicion.usuario u, medicion.aviso_tarea LIMIT 0');
   const server = createApp(pool);
   server.listen(Number(process.env.PORT || 3000), process.env.HOST || '127.0.0.1', () =>
     console.log(

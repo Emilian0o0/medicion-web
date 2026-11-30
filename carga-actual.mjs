@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { hashPassword } from './auth.mjs';
+import { nombreDisponible } from './usuarios.mjs';
 
 // carga datos guardados
 export async function cargarDatos(client) {
@@ -22,7 +23,11 @@ export async function cargarDatos(client) {
   await client.query('DELETE FROM medicion.criterio');
   const assignments = snapshot.cajero.map(row => ({ cajero_id: row.cajero_id, supervisor_id: row.supervisor_id }));
   for (const row of snapshot.cajero) row.supervisor_id = null;
-  for (const row of snapshot.usuario) row.password_hash = await hashPassword(password);
+  const usuarios = new Set();
+  for (const row of snapshot.usuario) {
+    row.password_hash = await hashPassword(password);
+    row.nombre_usuario = nombreDisponible(row.nombre, usuarios);
+  }
   for (const row of snapshot.aviso_tarea) {
     if (row.estado === 'Pendiente') row.estado = 'Cancelado';
   }
