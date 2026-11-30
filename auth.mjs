@@ -2,11 +2,13 @@ import { randomBytes, scrypt as scryptCallback, timingSafeEqual, createHash } fr
 import { promisify } from 'node:util';
 
 const scrypt = promisify(scryptCallback);
+// protege contraseñas
 export async function hashPassword(password) {
   const salt = randomBytes(16).toString('hex');
   const hash = await scrypt(password, salt, 64);
   return `scrypt:${salt}:${hash.toString('hex')}`;
 }
+// verifica contraseñas
 export async function verifyPassword(password, saved) {
   const [algorithm, salt, value] = String(saved).split(':');
   if (algorithm !== 'scrypt' || !salt || !value) return false;

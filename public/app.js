@@ -52,6 +52,7 @@ const titles = {
   perfil: 'Mi perfil',
 };
 const supervisor = () => user?.rol === 'supervisor';
+// comunica con servidor
 async function api(path, method = 'GET', payload) {
   const r = await fetch(path, {
     method,
@@ -614,6 +615,7 @@ function profile() {
     </div>`
   );
 }
+// muestra las tareas
 function tasksPage() {
   const assignment = supervisor()
     ? html`<section class="card">
@@ -714,6 +716,7 @@ function directoryRows() {
       .includes(query),
   );
 }
+// muestra el equipo
 function team() {
   const rows = directoryRows();
   return (
@@ -889,6 +892,7 @@ function performanceTableArea() {
     <div id="performance-table" hidden></div>
   </div>`;
 }
+// muestra el rendimiento
 function performance() {
   if (supervisor() && filterScope === 'centers' && !filterPeriod)
     filterPeriod = String(data.monthlyAverages[0]?.periodo_id || data.periods[0]?.periodo_id || '');
@@ -978,6 +982,7 @@ function performance() {
       ${performanceTableArea()}`
   );
 }
+// registra las mediciones
 function evaluation() {
   const selectors = () =>
     html`<div class="row">
@@ -1120,6 +1125,7 @@ function evaluation() {
       ${registeredOperations()}`
   );
 }
+// muestra las cuentas
 function accounts() {
   return (
     heading('Crear cuentas', 'Cada usuario accede al panel correspondiente a su rol.') +
@@ -1227,6 +1233,7 @@ function render() {
   )();
   bindForms();
 }
+// actualiza el panel
 async function refresh() {
   const me = await api('/api/me');
   user = me.user;

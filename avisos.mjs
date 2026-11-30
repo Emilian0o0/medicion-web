@@ -7,6 +7,7 @@ export function direccionValida(address) {
     !/(?:^|\.)(?:local|localhost|invalid|example|test|example\.(?:com|net|org))$/i.test(match[2]));
 }
 
+// configura el correo
 export function correoGmail(env = process.env) {
   const from = env.GMAIL_USER?.trim();
   const password = env.GMAIL_APP_PASSWORD?.replace(/\s/g, '');
@@ -29,6 +30,7 @@ export function correoGmail(env = process.env) {
   return { from, transport };
 }
 
+// envía avisos pendientes
 export async function procesarAviso(pool, mail) {
   const client = await pool.connect();
   try {
@@ -88,6 +90,7 @@ export async function procesarAviso(pool, mail) {
   }
 }
 
+// inicia los avisos
 export function iniciarAvisos(pool, mail) {
   let stopped = false;
   let timer;

@@ -160,6 +160,7 @@ WHERE NOT EXISTS (
       AND r.maximo IS NOT DISTINCT FROM nuevas_reglas.maximo
 );
 
+-- calcula el rendimiento
 CREATE OR REPLACE VIEW resultado_final AS
 WITH dias_habiles AS (
     SELECT cp.periodo_id,
@@ -314,6 +315,7 @@ const connection = {
   connectionTimeoutMillis: 5000,
 };
 
+// carga datos iniciales
 async function loadDemo(client) {
   const counts = await client.query(`
     SELECT
@@ -618,6 +620,7 @@ async function loadDemo(client) {
   return { summary: result, password, generated };
 }
 
+// prepara la base
 async function main() {
   if (process.argv.includes('--actualizar-avisos')) {
     const client = new pg.Client({ ...connection, database });

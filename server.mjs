@@ -88,6 +88,7 @@ async function transaction(pool, action) {
   }
 }
 
+// crea el servidor
 export function createApp(pool, mail = correoGmail()) {
   const attempts = new Map();
   const dummyHash = hashPassword(token());
@@ -135,6 +136,7 @@ export function createApp(pool, mail = correoGmail()) {
             fail(403, 'La sesión del formulario caducó. Actualiza la página.');
         }
       }
+      // inicia la sesión
       if (path === '/api/login' && req.method === 'POST') {
         const b = await body(req);
         const email = text(b.correo, 'Correo', 254).toLowerCase();
@@ -180,6 +182,7 @@ export function createApp(pool, mail = correoGmail()) {
         authorize();
         return json(res, 200, { user: safeUser(session), csrf: session.csrf_token });
       }
+      // consulta el panel
       if (path === '/api/dashboard' && req.method === 'GET') {
         authorize();
         const isSupervisor = session.rol === 'supervisor';
@@ -346,6 +349,7 @@ export function createApp(pool, mail = correoGmail()) {
         });
         return json(res, 200, { ok: true });
       }
+      // crea las cuentas
       if (path === '/api/users' && req.method === 'POST') {
         authorize('supervisor');
         const b = await body(req);
@@ -390,6 +394,7 @@ export function createApp(pool, mail = correoGmail()) {
         });
         return json(res, 201, { ok: true });
       }
+      // asigna una tarea
       if (path === '/api/tasks' && req.method === 'POST') {
         authorize('supervisor');
         const b = await body(req);
@@ -420,6 +425,7 @@ export function createApp(pool, mail = correoGmail()) {
         });
         return json(res, 201, { tarea_id: taskId });
       }
+      // actualiza las tareas
       const taskMatch = path.match(/^\/api\/tasks\/(\d+)$/);
       if (taskMatch && req.method === 'PATCH') {
         authorize();
@@ -443,6 +449,7 @@ export function createApp(pool, mail = correoGmail()) {
         if (!data.rowCount) fail(404, 'Tarea no encontrada.');
         return json(res, 200, { ok: true });
       }
+      // crea los períodos
       if (path === '/api/periods' && req.method === 'POST') {
         authorize('supervisor');
         const b = await body(req);
@@ -456,6 +463,7 @@ export function createApp(pool, mail = correoGmail()) {
         );
         return json(res, 201, { periodo_id: row.rows[0].periodo_id });
       }
+      // registra las mediciones
       if (path === '/api/measurements' && req.method === 'POST') {
         authorize('supervisor');
         const b = await body(req);
@@ -510,6 +518,7 @@ export function createApp(pool, mail = correoGmail()) {
         });
         return json(res, 200, { ok: true });
       }
+      // registra las operaciones
       if (path === '/api/operations' && req.method === 'POST') {
         authorize('supervisor');
         const b = await body(req);

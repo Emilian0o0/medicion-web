@@ -1,5 +1,6 @@
 import pg from 'pg';
 
+// conecta la base
 export function createPool() {
   return new pg.Pool({
     host: process.env.PGHOST || '127.0.0.1',

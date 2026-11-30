@@ -199,6 +199,7 @@ async function showAccess() {
   console.log('\nPreparacion terminada. Abre Iniciar.cmd para entrar al portal.');
 }
 
+// prepara la instalación
 async function install() {
   const { original, saved } = await loadConfig();
   await dependencies();
@@ -265,6 +266,7 @@ function openBrowser(url) {
   browser.once('exit', (code) => { if (code) manual(); });
 }
 
+// inicia el programa
 async function start() {
   const { original } = await loadConfig();
   if (!original || missing(config.PGPASSWORD)) throw Error('Primero abre Instalar.cmd para preparar el programa.');
