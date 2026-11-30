@@ -5,6 +5,39 @@ export function direccionValida(address) {
     !/(?:^|\.)(?:local|localhost|invalid|example|test|example\.(?:com|net|org))$/i.test(match[2]));
 }
 
+// configura mailersend
+export function correoMailerSend(env = process.env) {
+  const from = env.MAILERSEND_FROM?.trim();
+  const apiKey = env.MAILERSEND_API_KEY?.trim();
+  if (!from && !apiKey) return null;
+  if (!direccionValida(from) || !apiKey) {
+    console.warn('Avisos MailerSend desactivados. Revisa la configuración.');
+    return null;
+  }
+  return async function enviarAviso(messageId, message) {
+    const response = await fetch('https://api.mailersend.com/v1/email', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        from: { email: from, name: 'Portal Medición' },
+        to: message.to.map(email => ({ email })),
+        subject: message.subject,
+        text: message.text,
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (response.status !== 202) {
+      const error = new Error('MailerSend rechazó el aviso');
+      error.code = `MAILERSEND_${response.status}`;
+      throw error;
+    }
+  };
+}
+
 // configura gmail
 export function correoGmail(env = process.env) {
   const from = env.GMAIL_FROM?.trim();
@@ -122,7 +155,7 @@ export async function procesarAviso(pool, mail) {
             ].join('\n'),
           });
         } catch (error) {
-          failure = String(error.code || 'RESEND').slice(0, 32);
+          failure = String(error.code || 'CORREO').slice(0, 32);
         }
         const attempts = aviso.intentos + 1;
         const state = !failure ? 'Enviado' : attempts >= 3 ? 'Fallido' : 'Pendiente';

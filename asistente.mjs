@@ -20,6 +20,8 @@ const defaults = {
   PORT: '3000',
   RESEND_FROM: '',
   RESEND_API_KEY: '',
+  MAILERSEND_FROM: '',
+  MAILERSEND_API_KEY: '',
   GMAIL_FROM: '',
   GMAIL_CLIENT_ID: '',
   GMAIL_CLIENT_SECRET: '',
@@ -317,7 +319,7 @@ function errorMessage(error) {
   if (error.code === '3D000') return 'La base todavia no existe. Abre Instalar.cmd para crearla.';
   if (['42P01', '42703', '3F000'].includes(error.code)) return 'Abre Instalar.cmd para actualizar las tablas del programa y conservar los datos existentes.';
   let message = error.message;
-  for (const secret of [config.PGPASSWORD, config.PGADMIN_PASSWORD, config.DEMO_PASSWORD, config.RESEND_API_KEY, config.GMAIL_CLIENT_SECRET, config.GMAIL_REFRESH_TOKEN]) {
+  for (const secret of [config.PGPASSWORD, config.PGADMIN_PASSWORD, config.DEMO_PASSWORD, config.RESEND_API_KEY, config.MAILERSEND_API_KEY, config.GMAIL_CLIENT_SECRET, config.GMAIL_REFRESH_TOKEN]) {
     if (secret) message = message.replaceAll(secret, '[oculto]');
   }
   return message;
