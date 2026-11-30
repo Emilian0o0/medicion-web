@@ -2,6 +2,7 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createPool } from './db.mjs';
+import { nombreDisponible } from './usuarios.mjs';
 import { correoGmail, correoMailerSend, correoResend, direccionValida, iniciarAvisos } from './avisos.mjs';
 import { hashPassword, verifyPassword, passwordValid, token, tokenHash, pageFor } from './auth.mjs';
 
@@ -314,14 +315,22 @@ export function createApp(pool, mail = correoMailerSend() || correoGmail() || co
         const b = await body(req);
         const name = text(b.nombre, 'Nombre', 120);
         await transaction(pool, async (c) => {
+          await c.query('SELECT pg_advisory_xact_lock($1)', [1832801799]);
+          const current = await c.query('SELECT nombre, nombre_usuario FROM medicion.usuario WHERE usuario_id=$1 FOR UPDATE', [session.usuario_id]);
+          let username = current.rows[0].nombre_usuario;
+          if (current.rows[0].nombre !== name) {
+            const existing = await c.query('SELECT nombre_usuario FROM medicion.usuario WHERE usuario_id<>$1', [session.usuario_id]);
+            username = nombreDisponible(name, new Set(existing.rows.map(row => row.nombre_usuario)));
+          }
           if (session.cajero_id && Object.hasOwn(b, 'correo_notificaciones'))
             await c.query('UPDATE medicion.usuario SET correo_notificaciones=$1 WHERE usuario_id=$2', [
               correoNotificaciones(b.correo_notificaciones),
               session.usuario_id,
             ]);
-          await c.query('UPDATE medicion.usuario SET nombre=$1 WHERE usuario_id=$2', [
+          await c.query('UPDATE medicion.usuario SET nombre=$1, nombre_usuario=$3 WHERE usuario_id=$2', [
             name,
             session.usuario_id,
+            username,
           ]);
           if (session.cajero_id)
             await c.query('UPDATE medicion.cajero SET nombre_completo=$1 WHERE cajero_id=$2', [
@@ -364,6 +373,7 @@ export function createApp(pool, mail = correoMailerSend() || correoGmail() || co
         if (!['cajero', 'supervisor'].includes(b.rol)) fail(400, 'Rol no válido.');
         const hash = await hashPassword(b.contrasena);
         await transaction(pool, async (c) => {
+          await c.query('SELECT pg_advisory_xact_lock($1)', [1832801799]);
           let cashierId = null;
           if (b.rol === 'cajero') {
             if (b.cajero_id) {
@@ -572,6 +582,7 @@ export function createApp(pool, mail = correoMailerSend() || correoGmail() || co
         ['/celtel-logo.svg', 'celtel-logo.svg'],
         ['/celtel-icon.svg', 'celtel-icon.svg'],
         ['/app.js', 'app.js'],
+        ['/nombres.js', 'nombres.js'],
       ]);
       const file = assets.get(path);
       if (!file) fail(404, 'Página no encontrada.');

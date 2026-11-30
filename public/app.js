@@ -1,3 +1,5 @@
+import { nombreBase } from './nombres.js';
+
 const page = document.body.dataset.page;
 const $ = (s) => document.querySelector(s);
 const esc = (v) =>
@@ -535,7 +537,7 @@ function profile() {
         <dl class="details">
           <div>
             <dt>Nombre de usuario</dt>
-            <dd>${esc(user.nombre_usuario)}</dd>
+            <dd id="profile-username">${esc(user.nombre_usuario)}</dd>
           </div>
           <div>
             <dt>Rol</dt>
@@ -1270,6 +1272,13 @@ function formAction(id, path, method, makePayload, onSuccess) {
 }
 function bindForms() {
   formAction('#profile-form', '/api/profile', 'PATCH');
+  const profileForm = $('#profile-form');
+  if (profileForm) {
+    profileForm.elements.nombre.addEventListener('input', () => {
+      const name = profileForm.elements.nombre.value.trim();
+      $('#profile-username').textContent = name === user.nombre ? user.nombre_usuario : nombreBase(name);
+    });
+  }
   formAction(
     '#password-form',
     '/api/password',
@@ -1331,20 +1340,28 @@ function bindForms() {
     operation.elements.cajero_id.addEventListener('change', setCenter);
   }
   if ($('#account-role')) {
+    const form = $('#account-form');
+    const updateUsername = () => {
+      const name = form.elements.nombre.value.trim();
+      form.elements.nombre_usuario.value = name ? nombreBase(name) : '';
+    };
+    form.elements.nombre.addEventListener('input', updateUsername);
     const update = () => {
       const isCashier = $('#account-role').value === 'cajero',
         isNew = isCashier && !$('#existing-cashier').value;
       $('#cashier-account-fields').hidden = !isCashier;
       $('#account-form [name=correo_notificaciones]').disabled = !isCashier;
       $('#new-cashier-fields').hidden = !isNew;
-      const form = $('#account-form');
       for (const k of ['numero_empleado', 'fecha_ingreso', 'centro_id']) {
         form.elements[k].required = isNew;
         form.elements[k].disabled = !isNew;
       }
       form.elements.cajero_id.disabled = !isCashier;
       const c = data.cashiers.find((c) => String(c.cajero_id) === $('#existing-cashier').value);
-      if (c) form.elements.nombre.value = c.nombre_completo;
+      if (c) {
+        form.elements.nombre.value = c.nombre_completo;
+        updateUsername();
+      }
     };
     $('#account-role').addEventListener('change', update);
     $('#existing-cashier').addEventListener('change', update);
