@@ -2,7 +2,7 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createPool } from './db.mjs';
-import { correoResend, direccionValida, iniciarAvisos } from './avisos.mjs';
+import { correoGmail, correoResend, direccionValida, iniciarAvisos } from './avisos.mjs';
 import { hashPassword, verifyPassword, passwordValid, token, tokenHash, pageFor } from './auth.mjs';
 
 class ApiError extends Error {
@@ -89,7 +89,7 @@ async function transaction(pool, action) {
 }
 
 // crea el servidor
-export function createApp(pool, mail = correoResend()) {
+export function createApp(pool, mail = correoGmail() || correoResend()) {
   const attempts = new Map();
   const dummyHash = hashPassword(token());
   const server = http.createServer(async (req, res) => {

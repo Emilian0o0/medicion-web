@@ -5,6 +5,55 @@ export function direccionValida(address) {
     !/(?:^|\.)(?:local|localhost|invalid|example|test|example\.(?:com|net|org))$/i.test(match[2]));
 }
 
+// configura gmail
+export function correoGmail(env = process.env) {
+  const from = env.GMAIL_FROM?.trim();
+  const clientId = env.GMAIL_CLIENT_ID?.trim();
+  const clientSecret = env.GMAIL_CLIENT_SECRET?.trim();
+  const refreshToken = env.GMAIL_REFRESH_TOKEN?.trim();
+  if (!from && !clientId && !clientSecret && !refreshToken) return null;
+  if (!direccionValida(from) || !clientId || !clientSecret || !refreshToken) {
+    console.warn('Avisos Gmail desactivados. Revisa la configuración de Gmail.');
+    return null;
+  }
+  return async function enviarAviso(messageId, message) {
+    const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        refresh_token: refreshToken,
+        grant_type: 'refresh_token',
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!tokenResponse.ok) throw Object.assign(new Error('Error de autorización Gmail'), { code: `AUTH_${tokenResponse.status}` });
+    const { access_token: accessToken } = await tokenResponse.json();
+    if (!accessToken) throw new Error('Falta el token de Gmail');
+    const subject = Buffer.from(message.subject, 'utf8').toString('base64');
+    const body = Buffer.from(message.text, 'utf8').toString('base64').match(/.{1,76}/g)?.join('\r\n') || '';
+    const raw = [
+      `From: ${from}`,
+      `To: ${message.to[0]}`,
+      `Subject: =?UTF-8?B?${subject}?=`,
+      `Message-ID: <${messageId}@medicion.local>`,
+      'MIME-Version: 1.0',
+      'Content-Type: text/plain; charset=UTF-8',
+      'Content-Transfer-Encoding: base64',
+      '',
+      body,
+    ].join('\r\n');
+    const response = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ raw: Buffer.from(raw).toString('base64url') }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) throw Object.assign(new Error('Gmail rechazó el aviso'), { code: `GMAIL_${response.status}` });
+  };
+}
+
 // configura el correo
 export function correoResend(env = process.env) {
   const from = env.RESEND_FROM?.trim();
